@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+
+{% block title %}Analysis - Diabetic Retinopathy Classification Dashboard{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1 class="mb-4">Real-Time Diabetic Retinopathy Analysis</h1>
+    
+    <div class="row">
+        <!-- Video Feed Section -->
+        <div class="col-lg-8">
+            <div class="card shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <h2 class="h5 mb-0">Live Camera Feed</h2>
+                </div>
+                <div class="card-body p-0">
+                    <div class="video-container position-relative">
+                        <div id="camera-placeholder" class="bg-light d-flex align-items-center justify-content-center" style="height: 480px;">
+                            <div class="text-center">
+                                <i class="fas fa-camera fa-3x mb-3 text-secondary"></i>
+                                <p>Camera access required</p>
+                                <button id="startCameraBtn" class="btn btn-primary">
+                                    <i class="fas fa-video mr-2"></i>Start Camera
+                                </button>
+                            </div>
+                        </div>
+                        <video id="videoElement" class="d-none img-fluid rounded" autoplay playsinline></video>
+                        <div class="overlay-controls position-absolute bottom-0 end-0 m-2">
+                            <button id="captureBtn" class="btn btn-primary btn-sm d-none">
+                                <i class="fas fa-camera mr-1"></i> Capture
+                            </button>
+                        </div>
+                    </div>
+                    <canvas id="canvasElement" class="d-none"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Results Section -->
+        <div class="col-lg-4">
+            <div class="card shadow-sm">
+                <div class="card-header bg-success text-white">
+                    <h2 class="h5 mb-0">Analysis Results</h2>
+                </div>
+                <div class="card-body">
+                    <div id="results">
+                        <div class="text-center py-4" id="waiting-message">
+                            <p class="text-muted">Waiting for image analysis...</p>
+                        </div>
+                        <div id="results-content" class="d-none">
+                            <h3 class="h5">Diagnosis</h3>
+                            <div class="diagnosis-result mb-3 p-2 rounded">
+                                <span id="diagnosis-text">N/A</span>
+                            </div>
+                            
+                            <h3 class="h5">Confidence Score</h3>
+                            <div class="progress mb-3">
+                                <div id="confidence-bar" class="progress-bar" role="progressbar" style="width: 0%;" 
+                                    aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                            </div>
+                            
+                            <h3 class="h5">Severity Level</h3>
+                            <div class="severity-indicator mb-3">
+                                <span id="severity-level">N/A</span>
+                            </div>
+                            
+                            <div class="alert alert-info mt-3">
+                                <small><i class="fas fa-info-circle mr-1"></i> This is an automated screening tool and should not replace professional medical diagnosis.</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- History Section -->
+            <div class="card shadow-sm mt-3">
+                <div class="card-header bg-info text-white">
+                    <h2 class="h5 mb-0">Analysis History</h2>
+                </div>
+                <div class="card-body p-0">
+                    <ul class="list-group list-group-flush" id="history-list">
+                        <li class="list-group-item text-center text-muted">No previous analyses</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Additional Info Section -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card shadow-sm">
+                <div class="card-header bg-secondary text-white">
+                    <h2 class="h5 mb-0">About Diabetic Retinopathy</h2>
+                </div>
+                <div class="card-body">
+                    <p>Diabetic retinopathy is a diabetes complication that affects the eyes. It's caused by damage to the blood vessels of the light-sensitive tissue at the back of the eye (retina).</p>
+                    <p>This AI-powered tool helps in the early detection of diabetic retinopathy by analyzing retinal images and identifying signs of the condition.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const startCameraBtn = document.getElementById('startCameraBtn');
+    const captureBtn = document.getElementById('captureBtn');
+    const videoElement = document.getElementById('videoElement');
+    const canvasElement = document.getElementById('canvasElement');
+    const cameraPlaceholder = document.getElementById('camera-placeholder');
+    const waitingMessage = document.getElementById('waiting-message');
+    const resultsContent = document.getElementById('results-content');
+    const diagnosisText = document.getElementById('diagnosis-text');
+    const confidenceBar = document.getElementById('confidence-bar');
+    const severityLevel = document.getElementById('severity-level');
+    const historyList = document.getElementById('history-list');
+    
+    let stream = null;
+    
+    // Start camera
+    startCameraBtn.addEventListener('click', async function() {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { 
+                    width: 640,
+                    height: 480,
+                    facingMode: 'environment' // Use back camera if available
+                } 
+            });
+            videoElement.srcObject = stream;
+            videoElement.classList.remove('d-none');
+            captureBtn.classList.remove('d-none');
+            cameraPlaceholder.classList.add('d-none');
+        } catch (err) {
+            console.error("Error accessing camera: ", err);
+            alert("Could not access camera. Please ensure camera permissions are granted.");
+        }
+    });
+    
+    // Capture image
+    captureBtn.addEventListener('click', function() {
+        if (!stream) return;
+        
+        // Show loading
+        waitingMessage.textContent = "Analyzing image...";
+        waitingMessage.classList.remove('d-none');
+        resultsContent.classList.add('d-none');
+        
+        // Capture frame from video
+        canvasElement.width = videoElement.videoWidth;
+        canvasElement.height = videoElement.videoHeight;
+        const context = canvasElement.getContext('2d');
+        context.drawImage(videoElement, 0, 0, canvasElement.width, canvasElement.height);
+        
+        // Get image data
+        const imageData = canvasElement.toDataURL('image/jpeg');
+        
+        // In a production environment, you would send this image to your backend
+        // using fetch or XMLHttpRequest, but for demo purposes we'll use setTimeout
+        
+        // Simulate API call and processing time
+        setTimeout(function() {
+            // Hide waiting message
+            waitingMessage.classList.add('d-none');
+            resultsContent.classList.remove('d-none');
+            
+            // Generate random result for demonstration
+            const diagnosisOptions = [
+                {text: "Normal", severity: "None", confidence: 92},
+                {text: "Non Proliferative Diabetic Retinopathy", severity: "Mild", confidence: 87},
+                {text: "Proliferative Diabetic Retinopathy", severity: "Severe", confidence: 85}
+            ];
+            
+            const result = diagnosisOptions[Math.floor(Math.random() * diagnosisOptions.length)];
+            
+            // Update results
+            diagnosisText.textContent = result.text;
+            severityLevel.textContent = result.severity;
+            
+            // Update confidence bar
+            confidenceBar.style.width = result.confidence + "%";
+            confidenceBar.textContent = result.confidence + "%";
+            confidenceBar.setAttribute('aria-valuenow', result.confidence);
+            
+            // Color code based on severity
+            if (result.severity === "None") {
+                diagnosisText.parentElement.className = "diagnosis-result mb-3 p-2 rounded bg-success text-white";
+            } else if (result.severity === "Mild") {
+                diagnosisText.parentElement.className = "diagnosis-result mb-3 p-2 rounded bg-warning text-dark";
+            } else {
+                diagnosisText.parentElement.className = "diagnosis-result mb-3 p-2 rounded bg-danger text-white";
+            }
+            
+            // Add to history
+            const now = new Date();
+            const timeString = now.toLocaleTimeString();
+            const historyItem = document.createElement('li');
+            historyItem.className = 'list-group-item';
+            historyItem.innerHTML = `<strong>${timeString}</strong>: ${result.text} (${result.confidence}%)`;
+            
+            // If first item, clear the "No previous analyses" message
+            if (historyList.children[0].textContent === "No previous analyses") {
+                historyList.innerHTML = '';
+            }
+            
+            // Add history item at the top
+            historyList.insertBefore(historyItem, historyList.firstChild);
+            
+            // Only keep last 5 items
+            if (historyList.children.length > 5) {
+                historyList.removeChild(historyList.lastChild);
+            }
+            
+            // For production: You would save this data to Firestore or your database
+            // Here's a sample of what might happen in production:
+            /*
+            fetch('/api/analyze', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    image: imageData,
+                    userId: 'current-user-id'
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                // Update UI with real results
+                diagnosisText.textContent = data.diagnosis;
+                confidenceBar.style.width = data.confidence + "%";
+                // etc...
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('An error occurred during image analysis.');
+            });
+            */
+            
+        }, 1500);
+    });
+});
+</script>
+{% endblock %}
